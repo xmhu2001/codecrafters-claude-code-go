@@ -55,8 +55,8 @@ func main() {
 	systemPrompt.WriteString("You have access to the following skills:\n")
 	
 	entries, err := os.ReadDir(".claude/skills")
-	if err != nil {
-		panic(err)
+	if err != nil && !os.IsNotExist(err) {
+    	panic(err)
 	}
 
 	for _, entry := range entries {
