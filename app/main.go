@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -84,5 +85,30 @@ func main() {
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Fprintln(os.Stderr, "Logs from your program will appear here!")
 
+	if resp.Choices[0].FinishReason == "tool_calls" {
+		tool_name := resp.Choices[0].Message.ToolCalls[0].Function.Name
+		tool_args := resp.Choices[0].Message.ToolCalls[0].Function.Arguments
+		if tool_name == "read_file" {
+			var args struct {
+				FilePath string `json:"file_path"`
+			}
+			
+			err := json.Unmarshal([]byte(tool_args),&args)
+			if err != nil {
+				panic(err)
+			}
+			data, _ := readFile(args.FilePath)
+			fmt.Print(data)
+		}
+	}
+	
 	fmt.Print(resp.Choices[0].Message.Content)
+}
+
+func readFile(filepath string) (string, error) {
+	data, err := os.ReadFile(filepath)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
