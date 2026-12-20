@@ -57,22 +57,9 @@ func main() {
 		panic("OPENROUTER_API_KEY is not set. CodeCrafters sets it when you run `codecrafters test` or `codecrafters submit`. To run your program directly, set it to your own OpenRouter key.")
 	}
 
-	var messages []message
+	var messages []openai.ChatCompletionMessageParamUnion
 
-	messages = append(messages, message{
-		Role: "user",
-		Content: prompt,
-	})
-
-	var chatCompletionMessageParamUniom []openai.ChatCompletionMessageParamUnion
-
-	chatCompletionMessageParamUniom = append(chatCompletionMessageParamUniom, openai.ChatCompletionMessageParamUnion{
-		OfUser: &openai.ChatCompletionUserMessageParam{
-			Content: openai.ChatCompletionUserMessageParamContentUnion{
-				OfString: openai.String(prompt),
-			},
-		},
-	})
+	messages = append(messages, openai.UserMessage(prompt))
 	
 	for {
 		client := openai.NewClient(option.WithAPIKey(apiKey), option.WithBaseURL(baseUrl))
@@ -80,7 +67,7 @@ func main() {
 		resp, err := client.Chat.Completions.New(context.Background(),
 			openai.ChatCompletionNewParams{
 				Model: model,
-				Messages: chatCompletionMessageParamUniom,
+				Messages: messages,
 				Tools: []openai.ChatCompletionToolUnionParam{
 					{
 						OfFunction: &openai.ChatCompletionFunctionToolParam{
@@ -97,6 +84,29 @@ func main() {
 										},
 									},
 									"required": []string{"file_path"},
+								},
+							},
+						},
+					},
+					{
+						OfFunction: &openai.ChatCompletionFunctionToolParam{
+							Function: shared.FunctionDefinitionParam{
+								Name:"write_file",
+								Description: openai.String("Write content to a file"),
+								Parameters: shared.FunctionParameters{
+									"type":"object",
+									"tool_call_id": "1747",
+									"properties": map[string]any{
+										"file_path": map[string]any{
+											"type": "string",
+											"description": "The path of the file to write to",
+										},
+										"content": map[string]any{
+											"type": "string",
+											"description": "The content to write to the file",
+										},
+									},
+									"required": []string{"file_path", "content"},
 								},
 							},
 						},
@@ -121,72 +131,47 @@ func main() {
 		}
 		
 		if resp.Choices[0].FinishReason == "tool_calls" {
-			messages = append(messages, message{
-				Role: "assistant",
-				ToolCalls: []toolcalls{
-					{
-						ID: "1746",
-						Type: "function",
-						FuncSpec: funcSpec{
-							Name: resp.Choices[0].Message.ToolCalls[0].Function.Name,
-							Arguments: resp.Choices[0].Message.ToolCalls[0].Function.Arguments,
-						},
-					},
-				},
-			})
-			chatCompletionMessageParamUniom = append(chatCompletionMessageParamUniom, openai.ChatCompletionMessageParamUnion{
-				OfAssistant: &openai.ChatCompletionAssistantMessageParam{
-					ToolCalls: []openai.ChatCompletionMessageToolCallUnionParam{
-						{
-							OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
-								ID: "1746",
-								Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
-									Name: resp.Choices[0].Message.ToolCalls[0].Function.Name,
-									Arguments: resp.Choices[0].Message.ToolCalls[0].Function.Arguments,
-								},
-							},
-						},
-					},
-				},
-			})
-			tool_name := resp.Choices[0].Message.ToolCalls[0].Function.Name
-			tool_args := resp.Choices[0].Message.ToolCalls[0].Function.Arguments
-			if tool_name == "read_file" {
-				var args struct {
-					FilePath string `json:"file_path"`
+			msg := resp.Choices[0].Message
+			messages = append(messages, msg.ToParam())
+
+			for _, toolcall := range msg.ToolCalls {
+				tool_name := toolcall.Function.Name
+				tool_args := toolcall.Function.Arguments
+				var result string
+				if tool_name == "read_file" {
+					var args struct {
+						FilePath string `json:"file_path"`
+					}
+					
+					err := json.Unmarshal([]byte(tool_args),&args)
+					if err != nil {
+						panic(err)
+					}
+					result, _ = readFile(args.FilePath)
+					messages = append(messages, openai.ToolMessage(result, toolcall.ID))
+				} else if tool_name == "write_file" {
+					var args struct {
+						FilePath string `json:"file_path"`
+						Content string `json:"content"`
+					}
+
+					err := json.Unmarshal([]byte(tool_args),&args)
+					if err != nil {
+						panic(err)
+					}
+
+					err = os.WriteFile(args.FilePath, []byte(args.Content), 0o644)
+					if err != nil {
+						result = err.Error()
+					} else {
+						result = "File written successfully"
+					}
+
+					messages = append(messages, openai.ToolMessage(result, toolcall.ID))
 				}
-				
-				err := json.Unmarshal([]byte(tool_args),&args)
-				if err != nil {
-					panic(err)
-				}
-				data, _ := readFile(args.FilePath)
-				messages = append(messages, message{
-					Role: "tool",
-					Content: data,
-					ToolCallID: "1746",
-				})
-				chatCompletionMessageParamUniom = append(chatCompletionMessageParamUniom, openai.ChatCompletionMessageParamUnion{
-					OfTool: &openai.ChatCompletionToolMessageParam{
-						ToolCallID: "1746",
-						Content: openai.ChatCompletionToolMessageParamContentUnion{
-							OfString: openai.String(data),
-						},
-					},
-				})
 			}
 		} else {
-			messages = append(messages, message{
-				Role: "assistant",
-				Content: resp.Choices[0].Message.Content,
-			})
-			chatCompletionMessageParamUniom = append(chatCompletionMessageParamUniom, openai.ChatCompletionMessageParamUnion{
-				OfAssistant: &openai.ChatCompletionAssistantMessageParam{
-					Content: openai.ChatCompletionAssistantMessageParamContentUnion{
-						OfString: openai.String(resp.Choices[0].Message.Content),
-					},
-				},
-			})
+			messages = append(messages, resp.Choices[0].Message.ToParam())
 		}
 	}
 }
