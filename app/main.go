@@ -31,6 +31,8 @@ func main() {
 		panic("Prompt must not be empty")
 	}
 
+	prompt, _ = parseArgumetns(prompt)
+
 	// CodeCrafters sets OPENROUTER_API_KEY and OPENROUTER_BASE_URL when it runs your tests.
 	// To run your program locally, set OPENROUTER_API_KEY to your own OpenRouter key.
 	apiKey := os.Getenv("OPENROUTER_API_KEY")
@@ -230,6 +232,21 @@ func main() {
 			messages = append(messages, resp.Choices[0].Message.ToParam())
 		}
 	}
+}
+
+func parseArgumetns(prompt string) (string, error) {
+	if string(prompt[0]) == "/" {
+		path := filepath.Join(".claude", "skills", string(prompt[1:]), "SKILL.md")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err.Error(), err
+		}
+		
+		var skill Skill
+		body, err := frontmatter.Parse(bytes.NewReader(data), &skill)
+		return string(body), nil
+	}
+	return prompt, nil
 }
 
 func readFile(filepath string) (string, error) {
