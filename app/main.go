@@ -67,7 +67,7 @@ func main() {
 		}
 		
 		var skill Skill
-		_, err = frontmatter.Parse( bytes.NewReader(data), &skill)
+		_, err = frontmatter.Parse(bytes.NewReader(data), &skill)
 		if err != nil || skill.Name == "" || skill.Description == "" {
 			continue
 		}
