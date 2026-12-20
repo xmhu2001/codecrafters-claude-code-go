@@ -6,29 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/shared"
 )
-
-type message struct {
-	Role string `json:"role"`
-	Content string `json:"content"`
-	ToolCallID string `json:"tool_call_id"`
-	ToolCalls []toolcalls `json:"tool_calls"`
-}
-
-type toolcalls struct {
-	ID string `json:"id"`
-	Type string `json:"type"`
-	FuncSpec funcSpec `json:"function"`
-}
-
-type funcSpec struct {
-	Name string `json:"name"`
-	Arguments string `json:"arguments"`
-}
 
 func main() {
 	var prompt string
@@ -111,6 +94,25 @@ func main() {
 							},
 						},
 					},
+					{
+						OfFunction: &openai.ChatCompletionFunctionToolParam{
+							Function: shared.FunctionDefinitionParam{
+								Name:"bash",
+								Description: openai.String("Execute a shell command"),
+								Parameters: shared.FunctionParameters{
+									"type":"object",
+									"tool_call_id": "1748",
+									"properties": map[string]any{
+										"command": map[string]any{
+											"type": "string",
+											"description": "The command to execute",
+										},
+									},
+									"required": []string{"command"},
+								},
+							},
+						},
+					},
 				},
 			},
 		)
@@ -167,6 +169,25 @@ func main() {
 						result = "File written successfully"
 					}
 
+					messages = append(messages, openai.ToolMessage(result, toolcall.ID))
+				} else if tool_name == "bash" {
+					var args struct {
+						Command string `json:"command"`
+					}
+
+					err := json.Unmarshal([]byte(tool_args),&args)
+					if err != nil {
+						panic(err)
+					}
+
+					cmd := exec.Command(args.Command)
+
+					output, err := cmd.Output()
+					if err != nil {
+						result = err.Error()
+					} else {
+						result = string(output)
+					}
 					messages = append(messages, openai.ToolMessage(result, toolcall.ID))
 				}
 			}
