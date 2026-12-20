@@ -1,17 +1,26 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
+	"github.com/adrg/frontmatter"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/shared"
 )
+
+type Skill struct {
+	Name string `yaml:"name"`
+	Description string `yaml:"description"`
+}
 
 func main() {
 	var prompt string
@@ -42,7 +51,35 @@ func main() {
 
 	var messages []openai.ChatCompletionMessageParamUnion
 
-	messages = append(messages, openai.UserMessage(prompt))
+	var systemPrompt strings.Builder
+	systemPrompt.WriteString("You have access to the following skills:\n")
+	
+	entries, err := os.ReadDir(".claude/skills")
+	if err != nil {
+		panic(err)
+	}
+
+	for _, entry := range entries {
+		path := filepath.Join(".claude", "skills", entry.Name(), "SKILL.md")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		
+		var skill Skill
+		_, err = frontmatter.Parse( bytes.NewReader(data), &skill)
+		if err != nil || skill.Name == "" || skill.Description == "" {
+			continue
+		}
+		fmt.Fprintf(&systemPrompt, "- %s: %s\n",
+	        skill.Name, skill.Description,
+	    )
+	}
+	
+	messages = append(messages,
+    	openai.SystemMessage(systemPrompt.String()),
+     	openai.UserMessage(prompt),
+	)
 	
 	for {
 		client := openai.NewClient(option.WithAPIKey(apiKey), option.WithBaseURL(baseUrl))
