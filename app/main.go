@@ -123,9 +123,6 @@ func main() {
 		if len(resp.Choices) == 0 {
 			panic("No choices in response")
 		}
-	
-		// You can use print statements as follows for debugging, they'll be visible when running tests.
-		fmt.Fprintln(os.Stderr, "Logs from your program will appear here!")
 		
 		if resp.Choices[0].FinishReason == "stop" {
 			fmt.Print(resp.Choices[0].Message.Content)
@@ -179,12 +176,13 @@ func main() {
 					if err != nil {
 						panic(err)
 					}
+					
+					cmd := exec.Command("bash", "-c", args.Command)
 
-					cmd := exec.Command(args.Command)
-
-					output, err := cmd.Output()
+					output, err := cmd.CombinedOutput()
+					
 					if err != nil {
-						result = err.Error()
+						 result = fmt.Sprintf("%s\n%s", err.Error(), string(output))
 					} else {
 						result = string(output)
 					}
